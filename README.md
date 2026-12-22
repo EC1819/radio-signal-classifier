@@ -189,6 +189,37 @@ returns a 422 error that says what is wrong.
 
 ## What I learned in v2
 
+- **Better features beat a fancier model.** Going from 12 to 32 features raised the
+  same random forest's CV accuracy from 47.5% to 54.6%. Swapping models on those 32
+  features gained nothing: the SVM tied with the forest and gradient boosting scored
+  slightly lower.
+
+- **Knowing the signal helps you design the feature.** Raising a signal to the 2nd or
+  4th power brings out the symmetry of its constellation, which v1's features missed.
+  In v2, 8PSK called QPSK at SNR ≥ 10 dB fell from 24.3% to 1.4% on the test set.
+
+- **Some errors come from the data.** WBFM is still called AM-DSB 41% of the time at
+  SNR ≥ 10 dB, barely better than v1's 43%. In validation, all 147 of these mistakes
+  were nearly constant tones, so there was almost nothing left to tell them apart.
+
+- **"I don't know" is a useful answer, but check who it affects.** Answering only when
+  entropy was at most 2.72 bits raised test accuracy from 56.3% to 79.3%, while
+  covering 57.6% of signals. The catch is that AM-SSB is almost always marked
+  uncertain, even when the signal is clean, because it looks like noise to my features.
+
+- **A probability is not automatically trustworthy.** When the forest was about 75%
+  confident, it was right 87% of the time, so it is underconfident. QDA had fair
+  accuracy (51.2%) but a very poor log loss (5.95), which accuracy alone would hide.
+
+- **A fair comparison takes planning.** I kept v1's test split, used validation data
+  only for the threshold and error study, and scored both models on the same rows. The
+  paired bootstrap put the gain at 5.9 to 6.6 points. The threshold aimed for 80% and
+  got 79.3% on the test set, a reminder that validation scores are only estimates.
+
+- **Gradient descent can look finished before it is.** My softmax regression matched
+  scikit-learn on 99.6% of predictions with a strong penalty, but only 92.8% with a
+  weaker one after the same 3,000 steps, because it had not fully converged.
+
 ## What I learned in v1
 
 - **Check features before trusting them.** I computed 13 statistical features from
