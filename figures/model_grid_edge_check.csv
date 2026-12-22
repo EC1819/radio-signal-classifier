@@ -1,0 +1,4 @@
+model,C,cv_accuracy,cv_std
+Softmax regression (L2),1000,0.52185,0.005295
+RBF SVM,300,0.54465,0.006509
+RBF SVM,1000,0.5382,0.003344
