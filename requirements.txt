@@ -2,7 +2,7 @@ numpy
 pandas
 matplotlib
 scipy
-scikit-learn
+scikit-learn<1.10
 jupyter
 fastapi
 uvicorn
