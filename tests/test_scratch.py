@@ -8,6 +8,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import LogisticRegression
 
 from src.logistic_scratch import ScratchLogisticRegression
+from src.split import split_indices
 
 
 @pytest.mark.skipif(
@@ -16,6 +17,8 @@ from src.logistic_scratch import ScratchLogisticRegression
 )
 def test_scratch_agrees_with_sklearn():
     df = pd.read_csv("data/features.csv")
+    # Training rows only, so the official test set stays untouched
+    df = df.iloc[split_indices(df["mod"], df["snr"])["train"]]
     subset = df[df["mod"].isin(["BPSK", "QPSK"]) & (df["snr"] >= 0)]
 
     X = subset.drop(columns=["mod", "snr"]).to_numpy()
