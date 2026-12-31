@@ -1,10 +1,12 @@
-# Radio-Signal-Classifier
+# Radio Signal Classifier
 
-A machine learning pipeline that classifies the modulation scheme of a radio signal from its raw I/Q samples.
+Give it a tiny slice of a radio signal, and it says which of 11 modulation types it is (the way the signal carries its information). If it isn't sure, it says "uncertain" instead of guessing.
 
-Python · NumPy · pandas · scikit-learn · FastAPI · pytest
+This was my first machine learning project. I built it once, studied its mistakes, and then built a second version to fix them.
 
-## Results: v1 vs v2
+**Python · NumPy · pandas · SciPy · scikit-learn · FastAPI · pytest**
+
+## Results
 
 Both models were scored in one run on the same 44,000 test signals. This was the
 test set's **second use**: v1 used it once, and v2 used it once after its features,
@@ -25,131 +27,21 @@ v2 is **6.26 points** more accurate, with a 95% paired bootstrap interval of 5.9
 
 ![Accuracy vs. SNR](figures/final_accuracy_vs_snr.png)
 
-| Class (test, all SNRs) | v1 | v2 | v2 answered | v2 accuracy when answered |
-| --- | --- | --- | --- | --- |
-| 8PSK | 33.8% | 47.7% | 54.83% | 84.9% |
-| AM-DSB | 58.1% | 58.6% | 69.30% | 79.4% |
-| AM-SSB | 92.1% | 95.0% | 0.05% | 0.0% |
-| BPSK | 49.3% | 56.3% | 58.30% | 92.6% |
-| CPFSK | 50.3% | 55.3% | 55.90% | 94.6% |
-| GFSK | 52.5% | 61.7% | 60.12% | 96.9% |
-| PAM4 | 62.8% | 65.3% | 67.85% | 94.7% |
-| QAM16 | 34.6% | 42.3% | 68.17% | 60.6% |
-| QAM64 | 45.1% | 49.5% | 75.48% | 64.1% |
-| QPSK | 37.5% | 51.6% | 55.57% | 86.8% |
-| WBFM | 34.1% | 35.6% | 68.40% | 49.2% |
+SNR is how strong a signal is compared with the noise. At 10 dB or more, a signal is fairly clear.
 
-![v2 confusion matrix, SNR ≥ 10 dB](figures/final_confusion_snr_ge10.png)
+## How it works
 
-Main confusions at SNR ≥ 10 dB (test set):
+1. **Data:** 220,000 simulated signals from RadioML 2016.10A, at 20 noise levels. Each one is 128 samples of two numbers, I and Q.
+2. **Features:** [`src/features.py`](src/features.py) scales every signal to the same volume and turns it into 32 numbers. They describe its amplitude, phase, frequency, symmetry and spectrum.
+3. **Model:** a random forest of 200 trees, chosen from seven models with 5-fold cross-validation.
+4. **Uncertainty:** the entropy of the 11 probabilities measures how much the model doubts. Above a limit chosen on validation data, the answer is marked "uncertain".
+5. **API:** [`api/main.py`](api/main.py) is a FastAPI endpoint that uses the same feature code as the training.
 
-| Mistake | v1 | v2 |
-| --- | --- | --- |
-| 8PSK called QPSK | 24.3% | 1.4% |
-| QPSK called 8PSK | 14.8% | 1.1% |
-| QAM16 called QAM64 | 34.1% | 23.9% |
-| QAM64 called QAM16 | 34.8% | 28.1% |
-| WBFM called AM-DSB | 43.0% | 41.2% |
-| AM-DSB called WBFM | 10.5% | 14.0% (worse) |
-
-### Which features helped?
-
-The v1 random forest, 5-fold CV on a 20,000-row sample of the training data:
-
-| Features | Count | CV accuracy | Std | Accuracy at SNR ≥ 10 dB |
-| --- | --- | --- | --- | --- |
-| v1 | 12 | 0.475 | 0.003 | 0.795 |
-| v1 + cumulants | 16 | 0.513 | 0.004 | 0.842 |
-| v1 + spectral peaks | 15 | 0.508 | 0.003 | 0.836 |
-| v1 + signal shape | 25 | 0.503 | 0.003 | 0.819 |
-| all | 32 | 0.546 | 0.005 | 0.866 |
-
-Every group helped, and together they helped most. Mutual information and forest
-importance broadly agree on the ranking (Spearman correlation 0.75), but not on the
-top spot: C42 is first by mutual information and |E[z⁴]| is first in the forest.
-Forest importance is shared between similar features, so exact ranks mean little.
-
-### Which model?
-
-Same sample and folds, all 32 features. Times are for fitting 16,000 rows and
-predicting 4,000 on one PC with 22 logical cores.
-
-| Model | CV accuracy | Std | Log loss | Fit (s) | Predict (s) |
-| --- | --- | --- | --- | --- | --- |
-| Random forest | 0.547 | 0.004 | 1.26 | 3.64 | 0.144 |
-| RBF SVM | 0.546 | 0.006 |  | 7.95 | 2.860 |
-| HistGradientBoosting | 0.538 | 0.006 | 1.26 | 4.32 | 0.090 |
-| Softmax regression (L2) | 0.522 | 0.005 | 1.33 | 2.17 | 0.003 |
-| QDA | 0.512 | 0.007 | 5.95 | 0.51 | 0.010 |
-| LDA | 0.503 | 0.005 | 1.67 | 0.26 | 0.005 |
-| k-NN | 0.495 | 0.007 | 2.27 | 0.03 | 0.260 |
-| Majority baseline | 0.091 | 0.000 | 32.77 | 0.02 | 0.003 |
-
-The SVM has no probabilities, so its log loss is blank. The rule, set before seeing
-results, was to take the simplest model within two fold standard deviations of the
-best. The random forest was the most accurate, and only the SVM came that close. The
-forest also gives the probabilities that the "uncertain" answer needs.
-
-What didn't help: gradient boosting did not beat the forest, using PCA to drop
-components never beat keeping them all, and trying larger `C` values for the SVM and
-softmax regression gave no real gain (`figures/model_grid_edge_check.csv`).
-
-### Knowing when it doesn't know
-
-The model measures its own doubt as entropy in bits, from 0 (certain) to 3.46 (all 11
-classes equally likely). Above **2.72 bits** the answer is marked "uncertain". That is
-the largest limit where answered validation signals were at least 80% correct (80.1%).
-On the test set the figure was 79.3%, just under the target.
-
-![Accuracy against share of signals answered](figures/coverage_curve.png)
-
-- **Calibration:** the model is somewhat underconfident. For example, answers given
-  about 75% confidence were right 87% of the time (validation).
-- **Catch:** it almost never answers AM-SSB with confidence (0.05% of test signals).
-  AM-SSB looks like noise to these features, and noisy signals mostly get called
-  AM-SSB. At SNR ≥ 10 dB, 95% of the "uncertain" test signals are AM-SSB.
-- **WBFM called AM-DSB:** all 147 of these validation errors at SNR ≥ 10 dB were nearly
-  constant tones. With silent audio, the two look the same.
-- **Class tree:** a Ward's dendrogram of the class averages pairs QAM16/QAM64,
-  AM-DSB/WBFM and 8PSK/QPSK first. The first two are also the most confused pairs.
-
-![Ward's dendrogram of class averages](figures/class_dendrogram.png)
-
-### Softmax regression from scratch
-
-`src/softmax_scratch.py` uses only NumPy. With `C=0.01` it agrees with scikit-learn on
-98.8% of predictions after 1,000 steps and 99.6% after 3,000. With the weaker penalty
-`C=1`, agreement is only 92.8% after 3,000 steps, because gradient descent has not
-fully converged.
-
-## v1 results
-
-Cross-validated accuracy (5-fold CV on a 20,000-row stratified tuning sample):
-
-| Model | Mean accuracy | Std | Best params |
-| --- | --- | --- | --- |
-| Random Forest | 0.476 | 0.004 | `max_depth=20, n_estimators=200` |
-| Decision Tree | 0.442 | 0.006 | `max_depth=10` |
-| k-NN | 0.418 | 0.003 | `n_neighbors=31` |
-| Logistic Regression (L2) | 0.415 | 0.005 | `C=100` |
-| Logistic Regression (L1, saga) | 0.415 | 0.004 | `C=100` |
-| Baseline (most frequent) | 0.091 | 0.000 | - |
-
-Random Forest was chosen and refit on the full training set. On the held-out test set:
-
-Overall test accuracy: 50.0% (baseline 9.1%), rising to about 83% at SNR ≥ 12 dB.
-
-The test score is higher than the CV score because the final model was trained on the full 176,000-row training set rather than the 20,000-row tuning sample.
-
-![Accuracy vs. SNR](figures/v1/accuracy_vs_snr.png)
-
-![Confusion matrix, all SNR](figures/v1/confusion_matrix_all_snr.png)
-
-![Confusion matrix, SNR ≥ 10 dB](figures/v1/confusion_matrix_snr_ge10.png)
+I also wrote binary logistic regression and softmax regression from scratch in NumPy, and checked them against scikit-learn.
 
 ## How to run
 
-1. Download `RML2016.10a_dict.pkl` into `data/`.
+1. Download RadioML 2016.10A from [DeepSig](https://www.deepsig.ai/datasets) and put `RML2016.10a_dict.pkl` in `data/`.
 2. `pip install -r requirements.txt`
 3. Build the features: `python -m src.build_features`, producing `data/features_v2.csv`.
 4. Train the model: `python -m src.train`
@@ -158,7 +50,7 @@ The test score is higher than the CV score because the final model was trained o
 
 Optional: `python -m src.ablation`, `python -m src.compare_models`,
 `python -m src.uncertainty` and `python -m src.softmax_report` recreate the studies
-above. `pytest` runs the tests. `src/final_test.py` made the v1 vs v2 comparison; it
+below. `pytest` runs the tests. `src/final_test.py` made the v1 vs v2 comparison; it
 needs v1's saved model and features, and refuses to run a second time.
 
 Example request to `POST /classify` (each list needs exactly 128 numbers; shortened here for readability):
@@ -186,6 +78,17 @@ The real response for that signal, a QPSK validation signal at 18 dB (numbers ro
 
 Signals can be at any volume. A wrong length, NaN, infinity or an all-zero signal
 returns a 422 error that says what is wrong.
+
+## Project structure
+
+| Folder | What's in it |
+|---|---|
+| `src/` | Loading, splitting, features, training and the studies below |
+| `api/` | The FastAPI endpoint |
+| `tests/` | pytest tests for the features, the API and the from-scratch models |
+| `notebooks/` | How I explored the data and built version 1, step by step |
+| `figures/` | Every chart and result table (version 1 is in `figures/v1/`) |
+| `docs/` | My notes on the concepts, in plain language |
 
 ## What I learned in v2
 
@@ -220,7 +123,152 @@ returns a 422 error that says what is wrong.
   scikit-learn on 99.6% of predictions with a strong penalty, but only 92.8% with a
   weaker one after the same 3,000 steps, because it had not fully converged.
 
-## What I learned in v1
+## The studies behind it
+
+<details>
+<summary><b>Results for each signal type, and the main mistakes</b></summary>
+
+| Class (test, all SNRs) | v1 | v2 | v2 answered | v2 accuracy when answered |
+| --- | --- | --- | --- | --- |
+| 8PSK | 33.8% | 47.7% | 54.83% | 84.9% |
+| AM-DSB | 58.1% | 58.6% | 69.30% | 79.4% |
+| AM-SSB | 92.1% | 95.0% | 0.05% | 0.0% |
+| BPSK | 49.3% | 56.3% | 58.30% | 92.6% |
+| CPFSK | 50.3% | 55.3% | 55.90% | 94.6% |
+| GFSK | 52.5% | 61.7% | 60.12% | 96.9% |
+| PAM4 | 62.8% | 65.3% | 67.85% | 94.7% |
+| QAM16 | 34.6% | 42.3% | 68.17% | 60.6% |
+| QAM64 | 45.1% | 49.5% | 75.48% | 64.1% |
+| QPSK | 37.5% | 51.6% | 55.57% | 86.8% |
+| WBFM | 34.1% | 35.6% | 68.40% | 49.2% |
+
+![v2 confusion matrix, SNR ≥ 10 dB](figures/final_confusion_snr_ge10.png)
+
+Main confusions at SNR ≥ 10 dB (test set):
+
+| Mistake | v1 | v2 |
+| --- | --- | --- |
+| 8PSK called QPSK | 24.3% | 1.4% |
+| QPSK called 8PSK | 14.8% | 1.1% |
+| QAM16 called QAM64 | 34.1% | 23.9% |
+| QAM64 called QAM16 | 34.8% | 28.1% |
+| WBFM called AM-DSB | 43.0% | 41.2% |
+| AM-DSB called WBFM | 10.5% | 14.0% (worse) |
+
+</details>
+
+<details>
+<summary><b>Which features helped?</b></summary>
+
+The v1 random forest, 5-fold CV on a 20,000-row sample of the training data:
+
+| Features | Count | CV accuracy | Std | Accuracy at SNR ≥ 10 dB |
+| --- | --- | --- | --- | --- |
+| v1 | 12 | 0.475 | 0.003 | 0.795 |
+| v1 + cumulants | 16 | 0.513 | 0.004 | 0.842 |
+| v1 + spectral peaks | 15 | 0.508 | 0.003 | 0.836 |
+| v1 + signal shape | 25 | 0.503 | 0.003 | 0.819 |
+| all | 32 | 0.546 | 0.005 | 0.866 |
+
+Every group helped, and together they helped most. Mutual information and forest
+importance broadly agree on the ranking (Spearman correlation 0.75), but not on the
+top spot: C42 is first by mutual information and |E[z⁴]| is first in the forest.
+Forest importance is shared between similar features, so exact ranks mean little.
+
+</details>
+
+<details>
+<summary><b>Which model?</b></summary>
+
+Same sample and folds, all 32 features. Times are for fitting 16,000 rows and
+predicting 4,000 on one PC with 22 logical cores.
+
+| Model | CV accuracy | Std | Log loss | Fit (s) | Predict (s) |
+| --- | --- | --- | --- | --- | --- |
+| Random forest | 0.547 | 0.004 | 1.26 | 3.64 | 0.144 |
+| RBF SVM | 0.546 | 0.006 |  | 7.95 | 2.860 |
+| HistGradientBoosting | 0.538 | 0.006 | 1.26 | 4.32 | 0.090 |
+| Softmax regression (L2) | 0.522 | 0.005 | 1.33 | 2.17 | 0.003 |
+| QDA | 0.512 | 0.007 | 5.95 | 0.51 | 0.010 |
+| LDA | 0.503 | 0.005 | 1.67 | 0.26 | 0.005 |
+| k-NN | 0.495 | 0.007 | 2.27 | 0.03 | 0.260 |
+| Majority baseline | 0.091 | 0.000 | 32.77 | 0.02 | 0.003 |
+
+The SVM has no probabilities, so its log loss is blank. The rule, set before seeing
+results, was to take the simplest model within two fold standard deviations of the
+best. The random forest was the most accurate, and only the SVM came that close. The
+forest also gives the probabilities that the "uncertain" answer needs.
+
+What didn't help: gradient boosting did not beat the forest, using PCA to drop
+components never beat keeping them all, and trying larger `C` values for the SVM and
+softmax regression gave no real gain (`figures/model_grid_edge_check.csv`).
+
+</details>
+
+<details>
+<summary><b>Knowing when it doesn't know</b></summary>
+
+The model measures its own doubt as entropy in bits, from 0 (certain) to 3.46 (all 11
+classes equally likely). Above **2.72 bits** the answer is marked "uncertain". That is
+the largest limit where answered validation signals were at least 80% correct (80.1%).
+On the test set the figure was 79.3%, just under the target.
+
+![Accuracy against share of signals answered](figures/coverage_curve.png)
+
+- **Calibration:** the model is somewhat underconfident. For example, answers given
+  about 75% confidence were right 87% of the time (validation).
+- **Catch:** it almost never answers AM-SSB with confidence (0.05% of test signals).
+  AM-SSB looks like noise to these features, and noisy signals mostly get called
+  AM-SSB. At SNR ≥ 10 dB, 95% of the "uncertain" test signals are AM-SSB.
+- **WBFM called AM-DSB:** all 147 of these validation errors at SNR ≥ 10 dB were nearly
+  constant tones. With silent audio, the two look the same.
+- **Class tree:** a Ward's dendrogram of the class averages pairs QAM16/QAM64,
+  AM-DSB/WBFM and 8PSK/QPSK first. The first two are also the most confused pairs.
+
+![Ward's dendrogram of class averages](figures/class_dendrogram.png)
+
+</details>
+
+<details>
+<summary><b>Softmax regression from scratch</b></summary>
+
+`src/softmax_scratch.py` uses only NumPy. With `C=0.01` it agrees with scikit-learn on
+98.8% of predictions after 1,000 steps and 99.6% after 3,000. With the weaker penalty
+`C=1`, agreement is only 92.8% after 3,000 steps, because gradient descent has not
+fully converged.
+
+</details>
+
+<details>
+<summary><b>Version 1: results</b></summary>
+
+Cross-validated accuracy (5-fold CV on a 20,000-row stratified tuning sample):
+
+| Model | Mean accuracy | Std | Best params |
+| --- | --- | --- | --- |
+| Random Forest | 0.476 | 0.004 | `max_depth=20, n_estimators=200` |
+| Decision Tree | 0.442 | 0.006 | `max_depth=10` |
+| k-NN | 0.418 | 0.003 | `n_neighbors=31` |
+| Logistic Regression (L2) | 0.415 | 0.005 | `C=100` |
+| Logistic Regression (L1, saga) | 0.415 | 0.004 | `C=100` |
+| Baseline (most frequent) | 0.091 | 0.000 | - |
+
+Random Forest was chosen and refit on the full training set. On the held-out test set:
+
+Overall test accuracy: 50.0% (baseline 9.1%), rising to about 83% at SNR ≥ 12 dB.
+
+The test score is higher than the CV score because the final model was trained on the full 176,000-row training set rather than the 20,000-row tuning sample.
+
+![Accuracy vs. SNR](figures/v1/accuracy_vs_snr.png)
+
+![Confusion matrix, all SNR](figures/v1/confusion_matrix_all_snr.png)
+
+![Confusion matrix, SNR ≥ 10 dB](figures/v1/confusion_matrix_snr_ge10.png)
+
+</details>
+
+<details>
+<summary><b>Version 1: what I learned</b></summary>
 
 - **Check features before trusting them.** I computed 13 statistical features from
   each signal's amplitude, phase and instantaneous frequency, then found that
@@ -258,6 +306,8 @@ returns a 422 error that says what is wrong.
   descent). A learning rate of 0.5 converged in about 50 iterations, 0.01 was
   still improving after 1,000, and 20 overshot and oscillated without converging.
   My model agreed with scikit-learn on 99.8% of predictions.
+
+</details>
 
 ## Design decisions
 
